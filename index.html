@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- Viewport configuration for responsive layout across mobile, tablet, and desktop -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8" />
+  <title>Pre-Kitchen Order Error Detection System — Interactive Demo</title>
+  <!-- Load Inter font and Tailwind CSS -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              teal: '#1E6B7B',
+              tealDark: '#15505C',
+              coral: '#E05A47',
+              amber: '#D9822B',
+              slate: '#334155',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+    .chart-canvas {
+      display: block;
+      width: 100%;
+      height: 250px;
+    }
+    /* Subtle scrollbar for tables */
+    .table-scroll::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .table-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+            Demo Presentation
+          </span>
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
+            Hybrid: max(rule_score, p_HGB)
+          </span>
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+            Threshold: 0.805 (Cap &lt;= 8%)
+          </span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-900 mt-1.5 tracking-tight">
+          Pre-Kitchen Order Error Detection System
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-600 mt-0.5">
+          Dataset scope: <strong class="font-semibold text-slate-800">5,370</strong> total orders &middot;
+          <strong class="font-semibold text-slate-800">12,234</strong> line items &middot;
+          <strong class="font-semibold text-slate-800">32</strong> menu items &middot;
+          <strong class="font-semibold text-slate-800">4</strong> categories &middot;
+          Test set: <strong class="font-semibold text-slate-800">1,074</strong> orders
+        </p>
+      </div>
+      <div class="flex items-center gap-2 self-start md:self-center">
+        <button
+          id="resetFiltersBtn"
+          type="button"
+          class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer"
+        >
+          Reset Filters
+        </button>
+        <button
+          id="quickAlertBtn"
+          type="button"
+          class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#1E6B7B] hover:bg-[#15505C] text-white shadow-sm transition cursor-pointer"
+        >
+          Show High-Risk Only
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- Status Banner / Toast -->
+    <div id="statusBanner" class="hidden rounded-xl px-4 py-3 text-xs sm:text-sm font-medium border flex items-center justify-between gap-3" role="status">
+      <span id="statusBannerText"></span>
+      <button id="closeBannerBtn" type="button" class="text-xs underline opacity-80 hover:opacity-100 cursor-pointer">Dismiss</button>
+    </div>
+
+    <!-- KPI Summary Cards -->
+    <section aria-label="Test Set Evaluation KPIs">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p class="text-xs font-medium text-slate-500">Test Alert Rate</p>
+          <p class="text-2xl font-bold text-[#E05A47] mt-1">2.42%</p>
+          <p class="text-[11px] text-slate-500 mt-1">Within &lt;= 8% workload cap</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p class="text-xs font-medium text-slate-500">Tuned Threshold</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1">0.805</p>
+          <p class="text-[11px] text-slate-500 mt-1">max(rule_score, p_HGB)</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p class="text-xs font-medium text-slate-500">Hybrid F1 Score</p>
+          <p class="text-2xl font-bold text-[#1E6B7B] mt-1">0.5843</p>
+          <p class="text-[11px] text-slate-500 mt-1">Test set (1,074 orders)</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p class="text-xs font-medium text-slate-500">Precision</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1">1.0000</p>
+          <p class="text-[11px] text-slate-500 mt-1">Zero false-positive alerts</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p class="text-xs font-medium text-slate-500">Recall</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1">0.4127</p>
+          <p class="text-[11px] text-slate-500 mt-1">High-risk error capture</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p class="text-xs font-medium text-slate-500">ROC AUC</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1">0.7588</p>
+          <p class="text-[11px] text-slate-500 mt-1">Ranking discrimination</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Filter Bar -->
+    <section aria-label="Order Queue Filters" class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">Filter Sample Order Queue</h2>
+          <p class="text-xs text-slate-500">Filter sample orders by risk level, order hour, or primary category, then click any row to inspect.</p>
+        </div>
+        <span id="filteredCountBadge" class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 self-start sm:self-auto">
+          Showing 0 orders
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div>
+          <label for="riskLevelFilter" class="block text-xs font-medium text-slate-700 mb-1.5">Risk Level</label>
+          <select id="riskLevelFilter" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1E6B7B]">
+            <option value="ALL">All Risk Levels</option>
+            <option value="High-Risk Alert">High-Risk Alert (&gt;= 0.805)</option>
+            <option value="Elevated">Elevated (0.500 – 0.804)</option>
+            <option value="Moderate">Moderate (0.200 – 0.499)</option>
+            <option value="Low">Low (&lt; 0.200)</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="hourFilter" class="block text-xs font-medium text-slate-700 mb-1.5">Order Hour (24h)</label>
+          <select id="hourFilter" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1E6B7B]">
+            <option value="ALL">All Hours</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="categoryFilter" class="block text-xs font-medium text-slate-700 mb-1.5">Primary Category (4 Categories)</label>
+          <select id="categoryFilter" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1E6B7B]">
+            <option value="ALL">All 4 Categories</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="searchOrderInput" class="block text-xs font-medium text-slate-700 mb-1.5">Search Order ID or Reason</label>
+          <input
+            id="searchOrderInput"
+            type="text"
+            placeholder="e.g. ORD-4812 or Missing item_id"
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E6B7B]"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- Order Queue Table & Single-Order Inspector -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Flagged & Sample Order Queue Table -->
+      <div class="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <div class="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">Flagged &amp; Sample Order Queue</h2>
+            <p class="text-xs text-slate-500">Click a row to inspect order features, rule vs. HGB scores, and hold_reason diagnostics.</p>
+          </div>
+          <span class="text-xs text-slate-500">Alert rule: score &gt;= 0.805</span>
+        </div>
+
+        <div class="table-scroll overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm">
+            <thead class="bg-slate-50 text-slate-600 font-semibold">
+              <tr>
+                <th class="py-3 px-3.5 whitespace-nowrap">Order ID</th>
+                <th class="py-3 px-3 whitespace-nowrap">Hour / Cat</th>
+                <th class="py-3 px-3 whitespace-nowrap text-right">Items</th>
+                <th class="py-3 px-3 whitespace-nowrap text-right">Rule</th>
+                <th class="py-3 px-3 whitespace-nowrap text-right">p_HGB</th>
+                <th class="py-3 px-3 whitespace-nowrap text-right">Hybrid Score</th>
+                <th class="py-3 px-3 whitespace-nowrap">Risk Level</th>
+                <th class="py-3 px-3.5 min-w-[210px]">hold_reason</th>
+              </tr>
+            </thead>
+            <tbody id="orderQueueBody" class="divide-y divide-slate-100 bg-white">
+              <!-- Populated via JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Single-Order Inspector Panel -->
+      <aside aria-label="Single-Order Inspector" class="lg:col-span-4 bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+        <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#1E6B7B]">Single-Order Inspector</span>
+            <h2 id="inspectedOrderId" class="text-lg font-bold text-slate-900 mt-0.5">Select an order</h2>
+          </div>
+          <span id="inspectedRiskBadge" class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+            —
+          </span>
+        </div>
+
+        <div id="inspectorContent" class="space-y-4 text-xs sm:text-sm">
+          <!-- Populated via JavaScript -->
+        </div>
+      </aside>
+    </section>
+
+    <!-- Interactive Charts Grid -->
+    <section aria-label="Diagnostic Charts" class="space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Chart 1: Hourly Alert Rate vs <= 8% Cap -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">Hourly Alert Rate vs. &lt;= 8% Cap</h2>
+              <p class="text-xs text-slate-500">Hover over bars to view hourly flagged volume and cap compliance.</p>
+            </div>
+            <div class="flex items-center gap-3 text-[11px] text-slate-600">
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-[#1E6B7B] inline-block"></span>&lt;= 8%</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-[#E05A47] inline-block"></span>&gt; 8% Cap</span>
+            </div>
+          </div>
+          <canvas id="hourlyChartCanvas" class="chart-canvas"></canvas>
+          <p id="hourlyChartReadout" class="mt-2.5 text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
+            Hover or tap a bar to inspect hourly alert details.
+          </p>
+        </div>
+
+        <!-- Chart 2: Category Alert Rate vs <= 8% Cap -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">Alert Rate by Primary Category vs. &lt;= 8% Cap</h2>
+              <p class="text-xs text-slate-500">Breakdown across the 4 menu categories on the test set.</p>
+            </div>
+            <span class="text-[11px] font-medium text-slate-500">Dashed line: 8.0% Cap</span>
+          </div>
+          <canvas id="categoryChartCanvas" class="chart-canvas"></canvas>
+          <p id="categoryChartReadout" class="mt-2.5 text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
+            Hover or tap a category bar to inspect flagged order counts.
+          </p>
+        </div>
+      </div>
+
+      <!-- Chart 3: Candidate Model F1 Comparison -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">Candidate Model F1 Comparison (Test Set vs. 5-Fold CV)</h2>
+            <p class="text-xs text-slate-500">Benchmarking candidate classifiers alongside the hybrid alert setup (threshold = 0.805, F1 = 0.5843).</p>
+          </div>
+          <div class="flex items-center gap-3 text-[11px] text-slate-600">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-[#1E6B7B] inline-block"></span>Test F1</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-slate-300 inline-block"></span>5-Fold CV F1</span>
+          </div>
+        </div>
+        <canvas id="modelChartCanvas" class="chart-canvas" style="height: 270px;"></canvas>
+        <p id="modelChartReadout" class="mt-2.5 text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
+          Hover or tap any model bar to compare Test F1 and 5-Fold CV F1 scores.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 mt-10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <span>Pre-Kitchen Order Error Detection System &middot; 5,370 Orders &middot; 12,234 Line Items &middot; 32 Menu Items &middot; 4 Categories</span>
+      <span>Hybrid Score: max(rule_score, p_HGB) &middot; Threshold 0.805 &middot; Alert Cap &lt;= 8%</span>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. Project Metrics & Representative Sample Data
+    // =========================================================================
+    const THRESHOLD = 0.805;
+    const ALERT_CAP = 0.08;
+
+    const SAMPLE_ORDERS = [
+      {
+        orderId: 'ORD-4812',
+        hour: 22,
+        category: 'Asian',
+        nItems: 11,
+        nNullItem: 1,
+        hasDuplicateItem: 1,
+        nCategories: 2,
+        totalPrice: 164.5,
+        pricePerItem: 14.95,
+        ruleScore: 0.90,
+        pHGB: 0.862,
+        riskLevel: 'High-Risk Alert',
+        holdReason: 'Missing item_id (1), Large basket (n_items=11), Duplicate item detected, Off-peak/late hour (22:00)'
+      },
+      {
+        orderId: 'ORD-3905',
+        hour: 10,
+        category: 'Italian',
+        nItems: 10,
+        nNullItem: 0,
+        hasDuplicateItem: 1,
+        nCategories: 1,
+        totalPrice: 192.0,
+        pricePerItem: 19.20,
+        ruleScore: 0.80,
+        pHGB: 0.841,
+        riskLevel: 'High-Risk Alert',
+        holdReason: 'Large basket (n_items=10), Duplicate item detected, Off-peak/late hour (10:00)'
+      },
+      {
+        orderId: 'ORD-5120',
+        hour: 23,
+        category: 'American',
+        nItems: 8,
+        nNullItem: 0,
+        hasDuplicateItem: 0,
+        nCategories: 1,
+        totalPrice: 148.0,
+        pricePerItem: 18.50,
+        ruleScore: 0.72,
+        pHGB: 0.824,
+        riskLevel: 'High-Risk Alert',
+        holdReason: 'Elevated basket (n_items=8), Off-peak/late hour (23:00), High ML risk (p_HGB=0.824)'
+      },
+      {
+        orderId: 'ORD-2744',
+        hour: 9,
+        category: 'Mexican',
+        nItems: 6,
+        nNullItem: 1,
+        hasDuplicateItem: 0,
+        nCategories: 2,
+        totalPrice: 74.0,
+        pricePerItem: 12.33,
+        ruleScore: 0.90,
+        pHGB: 0.785,
+        riskLevel: 'High-Risk Alert',
+        holdReason: 'Missing item_id (1), Off-peak/late hour (9:00)'
+      },
+      {
+        orderId: 'ORD-4491',
+        hour: 12,
+        category: 'Italian',
+        nItems: 10,
+        nNullItem: 0,
+        hasDuplicateItem: 1,
+        nCategories: 2,
+        totalPrice: 175.5,
+        pricePerItem: 17.55,
+        ruleScore: 0.80,
+        pHGB: 0.811,
+        riskLevel: 'High-Risk Alert',
+        holdReason: 'Large basket (n_items=10), Duplicate item detected, High ML risk (p_HGB=0.811)'
+      },
+      {
+        orderId: 'ORD-1988',
+        hour: 17,
+        category: 'Asian',
+        nItems: 7,
+        nNullItem: 0,
+        hasDuplicateItem: 1,
+        nCategories: 1,
+        totalPrice: 112.0,
+        pricePerItem: 16.00,
+        ruleScore: 0.35,
+        pHGB: 0.648,
+        riskLevel: 'Elevated',
+        holdReason: 'Elevated basket (n_items=7), Duplicate item detected'
+      },
+      {
+        orderId: 'ORD-3318',
+        hour: 10,
+        category: 'American',
+        nItems: 4,
+        nNullItem: 0,
+        hasDuplicateItem: 0,
+        nCategories: 1,
+        totalPrice: 52.0,
+        pricePerItem: 13.00,
+        ruleScore: 0.72,
+        pHGB: 0.412,
+        riskLevel: 'Elevated',
+        holdReason: 'Off-peak/late hour (10:00)'
+      },
+      {
+        orderId: 'ORD-4052',
+        hour: 19,
+        category: 'Mexican',
+        nItems: 7,
+        nNullItem: 0,
+        hasDuplicateItem: 0,
+        nCategories: 2,
+        totalPrice: 89.5,
+        pricePerItem: 12.79,
+        ruleScore: 0.35,
+        pHGB: 0.295,
+        riskLevel: 'Moderate',
+        holdReason: 'Elevated basket (n_items=7)'
+      },
+      {
+        orderId: 'ORD-2219',
+        hour: 13,
+        category: 'Asian',
+        nItems: 3,
+        nNullItem: 0,
+        hasDuplicateItem: 0,
+        nCategories: 2,
+        totalPrice: 38.0,
+        pricePerItem: 12.67,
+        ruleScore: 0.05,
+        pHGB: 0.238,
+        riskLevel: 'Moderate',
+        holdReason: 'Standard / Low risk'
+      },
+      {
+        orderId: 'ORD-1504',
+        hour: 12,
+        category: 'Italian',
+        nItems: 2,
+        nNullItem: 0,
+        hasDuplicateItem: 0,
+        nCategories: 1,
+        totalPrice: 24.0,
+        pricePerItem: 12.00,
+        ruleScore: 0.05,
+        pHGB: 0.074,
+        riskLevel: 'Low',
+        holdReason: 'Standard / Low risk'
+      },
+      {
+        orderId: 'ORD-2890',
+        hour: 18,
+        category: 'American',
+        nItems: 1,
+        nNullItem: 0,
+        hasDuplicateItem: 0,
+        nCategories: 1,
+        totalPrice: 5.5,
+        pricePerItem: 5.50,
+        ruleScore: 0.05,
+        pHGB: 0.041,
+        riskLevel: 'Low',
+        holdReason: 'Standard / Low risk'
+      },
+      {
+        orderId: 'ORD-5009',
+        hour: 14,
+        category: 'Mexican',
+        nItems: 2,
+        nNullItem: 0,
+        hasDuplicateItem: 0,
+        nCategories: 1,
+        totalPrice: 21.5,
+        pricePerItem: 10.75,
+        ruleScore: 0.05,
+        pHGB: 0.062,
+        riskLevel: 'Low',
+        holdReason: 'Standard / Low risk'
+      }
+    ].map((o) => ({
+      ...o,
+      errorRiskScore: Number(Math.max(o.ruleScore, o.pHGB).toFixed(3)),
+    }));
+
+    const HOURLY_ALERTS = [
+      { hour: 9, total: 38, flagged: 3, rate: 0.0789 },
+      { hour: 10, total: 54, flagged: 5, rate: 0.0926 },
+      { hour: 11, total: 86, flagged: 2, rate: 0.0233 },
+      { hour: 12, total: 148, flagged: 4, rate: 0.0270 },
+      { hour: 13, total: 132, flagged: 2, rate: 0.0152 },
+      { hour: 14, total: 95, flagged: 1, rate: 0.0105 },
+      { hour: 15, total: 74, flagged: 1, rate: 0.0135 },
+      { hour: 16, total: 82, flagged: 1, rate: 0.0122 },
+      { hour: 17, total: 124, flagged: 3, rate: 0.0242 },
+      { hour: 18, total: 106, flagged: 1, rate: 0.0094 },
+      { hour: 19, total: 68, flagged: 1, rate: 0.0147 },
+      { hour: 20, total: 42, flagged: 0, rate: 0.0000 },
+      { hour: 22, total: 20, flagged: 2, rate: 0.1000 },
+    ];
+
+    const CATEGORY_ALERTS = [
+      { category: 'Asian', total: 312, flagged: 9, rate: 0.0288 },
+      { category: 'Italian', total: 294, flagged: 7, rate: 0.0238 },
+      { category: 'American', total: 246, flagged: 6, rate: 0.0244 },
+      { category: 'Mexican', total: 222, flagged: 4, rate: 0.0180 },
+    ];
+
+    const MODEL_COMPARISON = [
+      { name: 'Naive Bayes', testF1: 0.2910, cvF1: 0.2845 },
+      { name: 'KNN', testF1: 0.3640, cvF1: 0.3512 },
+      { name: 'Logistic Regression', testF1: 0.3885, cvF1: 0.3790 },
+      { name: 'Decision Tree', testF1: 0.4620, cvF1: 0.4485 },
+      { name: 'Random Forest', testF1: 0.5125, cvF1: 0.4980 },
+      { name: 'Gradient Boosting', testF1: 0.5380, cvF1: 0.5240 },
+      { name: 'Hybrid (max rule, p_HGB)', testF1: 0.5843, cvF1: 0.5690 },
+    ];
+
+    // =========================================================================
+    // 2. State & DOM References
+    // =========================================================================
+    const state = {
+      riskLevel: 'ALL',
+      hour: 'ALL',
+      category: 'ALL',
+      search: '',
+      selectedOrderId: SAMPLE_ORDERS[0].orderId,
+    };
+
+    const orderQueueBody = document.getElementById('orderQueueBody');
+    const filteredCountBadge = document.getElementById('filteredCountBadge');
+    const riskLevelFilter = document.getElementById('riskLevelFilter');
+    const hourFilter = document.getElementById('hourFilter');
+    const categoryFilter = document.getElementById('categoryFilter');
+    const searchOrderInput = document.getElementById('searchOrderInput');
+    const resetFiltersBtn = document.getElementById('resetFiltersBtn');
+    const quickAlertBtn = document.getElementById('quickAlertBtn');
+    const statusBanner = document.getElementById('statusBanner');
+    const statusBannerText = document.getElementById('statusBannerText');
+    const closeBannerBtn = document.getElementById('closeBannerBtn');
+
+    function showStatus(msg, tone = 'info') {
+      statusBanner.classList.remove('hidden', 'bg-teal-50', 'border-teal-200', 'text-teal-900', 'bg-amber-50', 'border-amber-200', 'text-amber-900');
+      if (tone === 'warn') {
+        statusBanner.classList.add('bg-amber-50', 'border-amber-200', 'text-amber-900');
+      } else {
+        statusBanner.classList.add('bg-teal-50', 'border-teal-200', 'text-teal-900');
+      }
+      statusBannerText.textContent = msg;
+    }
+
+    function riskBadgeClasses(level) {
+      switch (level) {
+        case 'High-Risk Alert':
+          return 'bg-red-50 text-red-700 border border-red-200';
+        case 'Elevated':
+          return 'bg-amber-50 text-amber-800 border border-amber-200';
+        case 'Moderate':
+          return 'bg-sky-50 text-sky-800 border border-sky-200';
+        default:
+          return 'bg-slate-100 text-slate-700 border border-slate-200';
+      }
+    }
+
+    // =========================================================================
+    // 3. Populate Filter Options & Render Table + Inspector
+    // =========================================================================
+    function populateFilterSelects() {
+      const hours = [...new Set(SAMPLE_ORDERS.map((o) => o.hour))].sort((a, b) => a - b);
+      hours.forEach((h) => {
+        const opt = document.createElement('option');
+        opt.value = String(h);
+        opt.textContent = `${String(h).padStart(2, '0')}:00`;
+        hourFilter.appendChild(opt);
+      });
+
+      const categories = [...new Set(SAMPLE_ORDERS.map((o) => o.category))];
+      categories.forEach((cat) => {
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        categoryFilter.appendChild(opt);
+      });
+    }
+
+    function getFilteredOrders() {
+      const q = state.search.trim().toLowerCase();
+      return SAMPLE_ORDERS.filter((o) => {
+        if (state.riskLevel !== 'ALL' && o.riskLevel !== state.riskLevel) return false;
+        if (state.hour !== 'ALL' && String(o.hour) !== state.hour) return false;
+        if (state.category !== 'ALL' && o.category !== state.category) return false;
+        if (q) {
+          const hay = `${o.orderId} ${o.category} ${o.riskLevel} ${o.holdReason}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderQueueAndInspector() {
+      const filtered = getFilteredOrders();
+      filteredCountBadge.textContent = `Showing ${filtered.length} of ${SAMPLE_ORDERS.length} sample orders`;
+
+      if (filtered.length === 0) {
+        orderQueueBody.innerHTML = `
+          <tr>
+            <td colspan="8" class="py-8 px-4 text-center text-slate-500">
+              No sample orders match the current filter combination. Click <strong>Reset Filters</strong> to view all rows.
+            </td>
+          </tr>
+        `;
+        document.getElementById('inspectedOrderId').textContent = 'No match';
+        document.getElementById('inspectedRiskBadge').textContent = '—';
+        document.getElementById('inspectorContent').innerHTML = `
+          <p class="text-slate-500">Adjust filters to select an order for detailed inspection.</p>
+        `;
+        return;
+      }
+
+      if (!filtered.some((o) => o.orderId === state.selectedOrderId)) {
+        state.selectedOrderId = filtered[0].orderId;
+      }
+
+      orderQueueBody.innerHTML = filtered
+        .map((o) => {
+          const isSelected = o.orderId === state.selectedOrderId;
+          const rowHighlight = isSelected
+            ? 'bg-teal-50/80 ring-1 ring-inset ring-[#1E6B7B]/40'
+            : 'hover:bg-slate-50';
+          return `
+            <tr data-order-id="${o.orderId}" class="cursor-pointer transition ${rowHighlight}">
+              <td class="py-3 px-3.5 font-semibold text-slate-900 whitespace-nowrap">${o.orderId}</td>
+              <td class="py-3 px-3 text-slate-700 whitespace-nowrap">${String(o.hour).padStart(2, '0')}:00 &middot; ${o.category}</td>
+              <td class="py-3 px-3 text-right font-medium text-slate-800 whitespace-nowrap">${o.nItems}</td>
+              <td class="py-3 px-3 text-right font-mono text-xs text-slate-700 whitespace-nowrap">${o.ruleScore.toFixed(2)}</td>
+              <td class="py-3 px-3 text-right font-mono text-xs text-slate-700 whitespace-nowrap">${o.pHGB.toFixed(3)}</td>
+              <td class="py-3 px-3 text-right font-mono text-xs font-bold text-slate-900 whitespace-nowrap">${o.errorRiskScore.toFixed(3)}</td>
+              <td class="py-3 px-3 whitespace-nowrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${riskBadgeClasses(o.riskLevel)}">
+                  ${o.riskLevel}
+                </span>
+              </td>
+              <td class="py-3 px-3.5 text-xs text-slate-700">${o.holdReason}</td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      orderQueueBody.querySelectorAll('tr[data-order-id]').forEach((tr) => {
+        tr.addEventListener('click', () => {
+          state.selectedOrderId = tr.getAttribute('data-order-id');
+          renderQueueAndInspector();
+        });
+      });
+
+      const active = SAMPLE_ORDERS.find((o) => o.orderId === state.selectedOrderId) || filtered[0];
+      renderInspector(active);
+    }
+
+    function renderInspector(order) {
+      document.getElementById('inspectedOrderId').textContent = order.orderId;
+      const badge = document.getElementById('inspectedRiskBadge');
+      badge.className = `inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${riskBadgeClasses(order.riskLevel)}`;
+      badge.textContent = order.riskLevel;
+
+      const scorePct = Math.min(100, Math.round(order.errorRiskScore * 100));
+      const thPct = Math.min(100, Math.round(THRESHOLD * 100));
+
+      document.getElementById('inspectorContent').innerHTML = `
+        <div class="bg-slate-50 rounded-lg p-3 border border-slate-200/80 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-600 font-medium">Hybrid Risk: max(rule_score, p_HGB)</span>
+            <span class="font-mono font-bold text-slate-900">${order.errorRiskScore.toFixed(3)} vs ${THRESHOLD.toFixed(3)}</span>
+          </div>
+          <div class="relative w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+            <div class="h-full rounded-full ${order.errorRiskScore >= THRESHOLD ? 'bg-[#E05A47]' : 'bg-[#1E6B7B]'}" style="width: ${scorePct}%"></div>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            Alert threshold marker: <strong>${THRESHOLD.toFixed(3)}</strong> (${thPct}% scale) &middot;
+            ${order.errorRiskScore >= THRESHOLD ? '<strong>Flagged for pre-kitchen check</strong>' : 'Below high-risk alert threshold'}
+          </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="rounded-lg border border-slate-200 p-2.5">
+            <span class="text-[11px] text-slate-500 block">rule_score</span>
+            <span class="text-base font-bold font-mono text-slate-900">${order.ruleScore.toFixed(2)}</span>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-2.5">
+            <span class="text-[11px] text-slate-500 block">p_HGB</span>
+            <span class="text-base font-bold font-mono text-slate-900">${order.pHGB.toFixed(3)}</span>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-2.5">
+            <span class="text-[11px] text-slate-500 block">Line Items (n_items)</span>
+            <span class="text-sm font-semibold text-slate-800">${order.nItems} items</span>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-2.5">
+            <span class="text-[11px] text-slate-500 block">Missing / Duplicate</span>
+            <span class="text-sm font-semibold text-slate-800">Null: ${order.nNullItem} &middot; Dup: ${order.hasDuplicateItem}</span>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-2.5">
+            <span class="text-[11px] text-slate-500 block">Order Total / Avg</span>
+            <span class="text-sm font-semibold text-slate-800">$${order.totalPrice.toFixed(2)} ($${order.pricePerItem.toFixed(2)})</span>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-2.5">
+            <span class="text-[11px] text-slate-500 block">Hour / Category</span>
+            <span class="text-sm font-semibold text-slate-800">${String(order.hour).padStart(2, '0')}:00 &middot; ${order.category}</span>
+          </div>
+        </div>
+
+        <div class="rounded-lg bg-amber-50/70 border border-amber-200 p-3">
+          <span class="text-[11px] font-semibold uppercase tracking-wide text-amber-900 block mb-1">Diagnostic hold_reason</span>
+          <p class="text-xs text-amber-950 leading-relaxed">${order.holdReason}</p>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 4. Responsive HTML5 Canvas Charts with Hover / Click Readouts
+    // =========================================================================
+    function prepareCanvas(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(280, rect.width);
+      const height = Math.max(180, rect.height);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, width, height };
+    }
+
+    const chartHitRegions = {
+      hourly: [],
+      category: [],
+      model: [],
+    };
+
+    function drawHourlyChart() {
+      const canvas = document.getElementById('hourlyChartCanvas');
+      const { ctx, width, height } = prepareCanvas(canvas);
+      chartHitRegions.hourly = [];
+
+      const pad = { top: 16, right: 16, bottom: 34, left: 42 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+      const maxVal = Math.max(0.12, ...HOURLY_ALERTS.map((d) => d.rate));
+
+      ctx.clearRect(0, 0, width, height);
+
+      // Grid lines & Y labels
+      ctx.font = '11px Inter, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i <= 4; i++) {
+        const val = (maxVal / 4) * i;
+        const y = pad.top + plotH - (val / maxVal) * plotH;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + plotW, y);
+        ctx.stroke();
+        ctx.fillStyle = '#64748b';
+        ctx.fillText(`${(val * 100).toFixed(0)}%`, pad.left - 6, y);
+      }
+
+      // Bars
+      const slotW = plotW / HOURLY_ALERTS.length;
+      const barW = Math.max(8, Math.min(26, slotW * 0.62));
+
+      HOURLY_ALERTS.forEach((d, idx) => {
+        const x = pad.left + idx * slotW + (slotW - barW) / 2;
+        const barH = (d.rate / maxVal) * plotH;
+        const y = pad.top + plotH - barH;
+        const exceeds = d.rate > ALERT_CAP;
+
+        ctx.fillStyle = exceeds ? '#E05A47' : '#1E6B7B';
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, barH, [4, 4, 0, 0]);
+        ctx.fill();
+
+        ctx.fillStyle = '#475569';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(`${d.hour}h`, pad.left + idx * slotW + slotW / 2, pad.top + plotH + 6);
+
+        chartHitRegions.hourly.push({
+          x: pad.left + idx * slotW,
+          y: pad.top,
+          w: slotW,
+          h: plotH + 22,
+          data: d,
+        });
+      });
+
+      // <= 8% Alert Cap line
+      const capY = pad.top + plotH - (ALERT_CAP / maxVal) * plotH;
+      ctx.save();
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, capY);
+      ctx.lineTo(pad.left + plotW, capY);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 11px Inter, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('<= 8% Alert Cap', pad.left + plotW, capY - 3);
+    }
+
+    function drawCategoryChart() {
+      const canvas = document.getElementById('categoryChartCanvas');
+      const { ctx, width, height } = prepareCanvas(canvas);
+      chartHitRegions.category = [];
+
+      const pad = { top: 16, right: 20, bottom: 34, left: 44 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+      const maxVal = 0.10;
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.font = '11px Inter, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i <= 4; i++) {
+        const val = (maxVal / 4) * i;
+        const y = pad.top + plotH - (val / maxVal) * plotH;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + plotW, y);
+        ctx.stroke();
+        ctx.fillStyle = '#64748b';
+        ctx.fillText(`${(val * 100).toFixed(0)}%`, pad.left - 6, y);
+      }
+
+      const slotW = plotW / CATEGORY_ALERTS.length;
+      const barW = Math.max(24, Math.min(54, slotW * 0.45));
+
+      CATEGORY_ALERTS.forEach((d, idx) => {
+        const x = pad.left + idx * slotW + (slotW - barW) / 2;
+        const barH = (d.rate / maxVal) * plotH;
+        const y = pad.top + plotH - barH;
+
+        ctx.fillStyle = d.rate > ALERT_CAP ? '#E05A47' : '#1E6B7B';
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, barH, [5, 5, 0, 0]);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 11px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`${(d.rate * 100).toFixed(2)}%`, x + barW / 2, y - 3);
+
+        ctx.fillStyle = '#334155';
+        ctx.font = '12px Inter, sans-serif';
+        ctx.textBaseline = 'top';
+        ctx.fillText(d.category, pad.left + idx * slotW + slotW / 2, pad.top + plotH + 7);
+
+        chartHitRegions.category.push({
+          x: pad.left + idx * slotW,
+          y: pad.top,
+          w: slotW,
+          h: plotH + 24,
+          data: d,
+        });
+      });
+
+      const capY = pad.top + plotH - (ALERT_CAP / maxVal) * plotH;
+      ctx.save();
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, capY);
+      ctx.lineTo(pad.left + plotW, capY);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 11px Inter, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('<= 8% Cap', pad.left + plotW, capY - 3);
+    }
+
+    function drawModelChart() {
+      const canvas = document.getElementById('modelChartCanvas');
+      const { ctx, width, height } = prepareCanvas(canvas);
+      chartHitRegions.model = [];
+
+      const labelW = Math.min(185, Math.max(115, width * 0.24));
+      const pad = { top: 12, right: 54, bottom: 26, left: labelW };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+      const maxVal = 0.7;
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.font = '11px Inter, sans-serif';
+
+      for (let i = 0; i <= 4; i++) {
+        const val = (maxVal / 4) * i;
+        const x = pad.left + (val / maxVal) * plotW;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(x, pad.top);
+        ctx.lineTo(x, pad.top + plotH);
+        ctx.stroke();
+        ctx.fillStyle = '#64748b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(val.toFixed(2), x, pad.top + plotH + 6);
+      }
+
+      const rowH = plotH / MODEL_COMPARISON.length;
+      const barH = Math.max(7, Math.min(12, rowH * 0.28));
+
+      MODEL_COMPARISON.forEach((m, idx) => {
+        const centerY = pad.top + idx * rowH + rowH / 2;
+        const testW = (m.testF1 / maxVal) * plotW;
+        const cvW = (m.cvF1 / maxVal) * plotW;
+
+        // Test F1 bar
+        ctx.fillStyle = m.name.startsWith('Hybrid') ? '#E05A47' : '#1E6B7B';
+        ctx.beginPath();
+        ctx.roundRect(pad.left, centerY - barH - 1, testW, barH, [0, 3, 3, 0]);
+        ctx.fill();
+
+        // 5-Fold CV F1 bar
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.roundRect(pad.left, centerY + 1, cvW, barH, [0, 3, 3, 0]);
+        ctx.fill();
+
+        ctx.fillStyle = m.name.startsWith('Hybrid') ? '#0f172a' : '#334155';
+        ctx.font = m.name.startsWith('Hybrid') ? 'bold 11px Inter, sans-serif' : '11px Inter, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(m.name, pad.left - 10, centerY);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 11px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(m.testF1.toFixed(4), pad.left + testW + 6, centerY - barH / 2 - 1);
+
+        chartHitRegions.model.push({
+          x: 0,
+          y: pad.top + idx * rowH,
+          w: width,
+          h: rowH,
+          data: m,
+        });
+      });
+    }
+
+    function attachChartInteractions(canvasId, hitList, readoutId, formatter) {
+      const canvas = document.getElementById(canvasId);
+      const readout = document.getElementById(readoutId);
+
+      function handlePointer(evt) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+        const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+        const px = clientX - rect.left;
+        const py = clientY - rect.top;
+
+        const match = hitList.find((r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
+        if (match) {
+          readout.innerHTML = formatter(match.data);
+        }
+      }
+
+      canvas.addEventListener('mousemove', handlePointer);
+      canvas.addEventListener('click', handlePointer);
+      canvas.addEventListener('touchstart', handlePointer, { passive: true });
+    }
+
+    function renderAllCharts() {
+      drawHourlyChart();
+      drawCategoryChart();
+      drawModelChart();
+    }
+
+    // =========================================================================
+    // 5. Event Listeners & Initialization
+    // =========================================================================
+    riskLevelFilter.addEventListener('change', (e) => {
+      state.riskLevel = e.target.value;
+      renderQueueAndInspector();
+    });
+
+    hourFilter.addEventListener('change', (e) => {
+      state.hour = e.target.value;
+      renderQueueAndInspector();
+    });
+
+    categoryFilter.addEventListener('change', (e) => {
+      state.category = e.target.value;
+      renderQueueAndInspector();
+    });
+
+    searchOrderInput.addEventListener('input', (e) => {
+      state.search = e.target.value;
+      renderQueueAndInspector();
+    });
+
+    resetFiltersBtn.addEventListener('click', () => {
+      state.riskLevel = 'ALL';
+      state.hour = 'ALL';
+      state.category = 'ALL';
+      state.search = '';
+      riskLevelFilter.value = 'ALL';
+      hourFilter.value = 'ALL';
+      categoryFilter.value = 'ALL';
+      searchOrderInput.value = '';
+      renderQueueAndInspector();
+      showStatus('Filters reset to display all sample orders.', 'info');
+    });
+
+    quickAlertBtn.addEventListener('click', () => {
+      state.riskLevel = 'High-Risk Alert';
+      riskLevelFilter.value = 'High-Risk Alert';
+      renderQueueAndInspector();
+      showStatus('Filtered to High-Risk Alert orders (score >= 0.805; overall test alert rate: 2.42% under <= 8% cap).', 'warn');
+    });
+
+    closeBannerBtn.addEventListener('click', () => {
+      statusBanner.classList.add('hidden');
+    });
+
+    window.addEventListener('resize', () => {
+      renderAllCharts();
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      populateFilterSelects();
+      renderQueueAndInspector();
+      renderAllCharts();
+
+      attachChartInteractions('hourlyChartCanvas', chartHitRegions.hourly, 'hourlyChartReadout', (d) => {
+        const status = d.rate > ALERT_CAP ? 'Exceeds <= 8% cap' : 'Within <= 8% cap';
+        return `<strong>Hour ${String(d.hour).padStart(2, '0')}:00</strong> — Flagged <strong>${d.flagged}</strong> / ${d.total} test orders (<strong>${(d.rate * 100).toFixed(2)}%</strong> &middot; ${status})`;
+      });
+
+      attachChartInteractions('categoryChartCanvas', chartHitRegions.category, 'categoryChartReadout', (d) => {
+        return `<strong>${d.category}</strong> — Flagged <strong>${d.flagged}</strong> / ${d.total} test orders (<strong>${(d.rate * 100).toFixed(2)}%</strong> alert rate vs. &lt;= 8% cap)`;
+      });
+
+      attachChartInteractions('modelChartCanvas', chartHitRegions.model, 'modelChartReadout', (m) => {
+        return `<strong>${m.name}</strong> — Test F1: <strong>${m.testF1.toFixed(4)}</strong> &middot; 5-Fold CV F1: <strong>${m.cvF1.toFixed(4)}</strong>`;
+      });
+    });
+  </script>
+</body>
+</html>
